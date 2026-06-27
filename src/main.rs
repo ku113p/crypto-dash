@@ -1,14 +1,16 @@
+use axum::{Json, Router, routing::get};
+use axum::extract::{Path, State, Query};
 use std::collections::HashMap;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 enum Chain {
     Solana,
     Ethereum,
     Bitcoin,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 struct Token {
     symbol: String,
     chain: Chain,
@@ -74,17 +76,12 @@ impl EthJRPCResponse {
     }
 }
 
-async fn build_portfolio() -> Vec<Token> {
+async fn build_portfolio(client: &reqwest::Client) -> Vec<Token> {
     let infura_key = std::env::var("INFURA_KEY").unwrap();
     let btc_address = std::env::var("BTC_ADDRESS").unwrap();
     let sol_address = std::env::var("SOL_ADDRESS").unwrap();
     let eth_addresses_raw = std::env::var("ETH_ADDRESSES").unwrap();
     let eth_addresses: Vec<&str> = eth_addresses_raw.split(",").collect();
-
-    let client = reqwest::Client::builder()
-        .user_agent("crypto-dash")
-        .build()
-        .unwrap();
 
     let url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd";
     let body = client.get(url).send().await.unwrap().text().await.unwrap();
@@ -149,10 +146,49 @@ async fn build_portfolio() -> Vec<Token> {
     portfolio
 }
 
+async fn portfolio(
+    State(client): State<reqwest::Client>,
+    Query(q): Query<PortfolioQuery>,
+) -> Json<Vec<Token>> {
+    let tokens = build_portfolio(&client).await;
+    let min = q.min_usd.unwrap_or(0.0);
+    let filtered: Vec<Token> = tokens
+        .into_iter()
+        .filter(|t| t.value_usd() > min)
+        .collect();
+    Json(filtered)
+}
 
+async fn one_token(
+    State(client): State<reqwest::Client>,
+    Path(symbol): Path<String>
+) -> Json<Option<Token>> {
+    let tokens = build_portfolio(&client).await;
+    let found = tokens.into_iter().find(|t| t.symbol == symbol);
+    Json(found)
+}
+
+#[derive(Deserialize)]
+struct PortfolioQuery {
+    min_usd: Option<f64>,
+}
 
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
-    let _ = build_portfolio();
+
+    let client = reqwest::Client::builder()
+        .user_agent("crypto-dash")
+        .build()
+        .unwrap();
+    
+    let app = Router::new()
+        .route("/portfolio", get(portfolio))
+        .route("/portfolio/{symbol}", get(one_token))
+        .with_state(client)
+    ;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await.unwrap();
+    println!("listening on http://127.0.0.1:3000");
+    axum::serve(listener, app).await.unwrap();
 }
