@@ -6,3 +6,6 @@
 # Personal mentor pack + Claude instructions — kept out of the portfolio repo
 /CLAUDE.md
 /mentor/
+
+# local SQLite db
+/portfolio.db*

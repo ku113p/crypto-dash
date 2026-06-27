@@ -1,16 +1,18 @@
 use axum::{Json, Router, routing::get};
 use axum::extract::{Path, State, Query};
+use axum::response::Html;
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 enum Chain {
     Solana,
     Ethereum,
     Bitcoin,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct Token {
     symbol: String,
     chain: Chain,
@@ -147,10 +149,10 @@ async fn build_portfolio(client: &reqwest::Client) -> Vec<Token> {
 }
 
 async fn portfolio(
-    State(client): State<reqwest::Client>,
+    State(state): State<AppState>,
     Query(q): Query<PortfolioQuery>,
 ) -> Json<Vec<Token>> {
-    let tokens = build_portfolio(&client).await;
+    let tokens = state.portfolio.lock().unwrap().clone();
     let min = q.min_usd.unwrap_or(0.0);
     let filtered: Vec<Token> = tokens
         .into_iter()
@@ -160,12 +162,27 @@ async fn portfolio(
 }
 
 async fn one_token(
-    State(client): State<reqwest::Client>,
+    State(state): State<AppState>,
     Path(symbol): Path<String>
 ) -> Json<Option<Token>> {
-    let tokens = build_portfolio(&client).await;
+    let tokens = state.portfolio.lock().unwrap().clone();
     let found = tokens.into_iter().find(|t| t.symbol == symbol);
     Json(found)
+}
+
+async fn history(State(state): State<AppState>) -> Json<Vec<Snapshot>> {
+    let rows = sqlx::query_as::<_, Snapshot>(
+        "SELECT id, ts, total_usd FROM snapshots ORDER BY id",
+    )
+        .fetch_all(&state.pool)
+        .await
+        .unwrap();
+    Json(rows)
+}
+
+// frontend page (agent-owned) — served at "/", calls /portfolio and /history
+async fn index() -> Html<&'static str> {
+    Html(include_str!("../static/index.html"))
 }
 
 #[derive(Deserialize)]
@@ -173,20 +190,82 @@ struct PortfolioQuery {
     min_usd: Option<f64>,
 }
 
+#[derive(Clone)]
+struct AppState {
+    pool: sqlx::SqlitePool,
+    portfolio: Arc<Mutex<Vec<Token>>>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Snapshot {
+    id: i64,
+    ts: String,
+    total_usd: f64,
+}
+
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
+
+    let pool = sqlx::SqlitePool::connect("sqlite:portfolio.db?mode=rwc")
+        .await
+        .unwrap();
+
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS snapshots (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts          TEXT NOT NULL,
+            total_usd   REAL NOT NULL
+        )",
+    )
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let client = reqwest::Client::builder()
         .user_agent("crypto-dash")
         .build()
         .unwrap();
+
+    let cache = Arc::new(Mutex::new(Vec::<Token>::new()));
+
+    let snap_pool = pool.clone();
+    let snap_client = client.clone();
+    let snap_cache = cache.clone();
+
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(tokio::time::Duration::from_secs(15));
+        loop {
+            ticker.tick().await;
+            let tokens = build_portfolio(&snap_client).await;
+            let total: f64 = tokens.iter().map(|t| t.value_usd()).sum();
+
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                .to_string();
+
+            let _ = sqlx::query("INSERT INTO snapshots (ts, total_usd) VALUES (?, ?)")
+                .bind(ts)
+                .bind(total)
+                .execute(&snap_pool)
+                .await;
+
+            *snap_cache.lock().unwrap() = tokens;
+
+            println!("snapshot saved: ${total:.2}");
+        }
+    });
+
+    let state = AppState { pool, portfolio: cache };
     
     let app = Router::new()
         .route("/portfolio", get(portfolio))
         .route("/portfolio/{symbol}", get(one_token))
-        .with_state(client)
-    ;
+        .route("/history", get(history))
+        .route("/", get(index))
+        .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await.unwrap();
     println!("listening on http://127.0.0.1:3000");
