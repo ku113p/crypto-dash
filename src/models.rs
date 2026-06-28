@@ -1,0 +1,109 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize)]
+pub enum Chain {
+    Solana,
+    Ethereum,
+    Bitcoin,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Token {
+    pub symbol: String,
+    pub chain: Chain,
+    pub amount: f64,
+    pub price_usd: Option<f64>,
+}
+
+impl Token {
+    pub fn value_usd(&self) -> f64 {
+        match self.price_usd {
+            Some(price) => self.amount * price,
+            None => 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Price {
+    pub usd: f64
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChainStats {
+    pub funded_txo_sum: u64,
+    pub spent_txo_sum: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MempoolAddress {
+    pub chain_stats: ChainStats,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SolJRPCResponseResult {
+    pub value: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SolJRPCResponse {
+    pub result: SolJRPCResponseResult,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EthJRPCResponse {
+    pub result: String,
+}
+
+impl EthJRPCResponse {
+    pub fn wei(&self) -> Result<u128, std::num::ParseIntError> {
+        u128::from_str_radix(&self.result[2..], 16)
+    }
+
+    pub fn eth(&self) -> Result<f64, std::num::ParseIntError> {
+        Ok(self.wei()? as f64 / 1e18)
+    }
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Snapshot {
+    id: i64,
+    ts: String,
+    total_usd: f64,
+}
+
+#[derive(Deserialize)]
+pub struct PortfolioQuery {
+    pub min_usd: Option<f64>,
+}
+
+pub fn total_usd(tokens: &[Token]) -> f64 {
+    tokens.iter().map(|t| t.value_usd()).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn value_usd_multiplies_amount_by_price() {
+        let t = Token { symbol: "BTC".into(), chain: Chain::Bitcoin, amount: 2.0, price_usd: Some(100.0) };
+        assert_eq!(t.value_usd(), 200.0)
+    }
+
+    #[test]
+    fn value_usd_is_zero_when_price_missing() {
+        let t = Token { symbol: "BTC".into(), chain: Chain::Bitcoin, amount: 2.0, price_usd: None };
+        assert_eq!(t.value_usd(), 0.0);
+    }
+
+    #[test]
+    fn total_sums_values_and_ignores_missing_price() {
+        let tokens = vec![
+            Token { symbol: "A".into(), chain: Chain::Bitcoin, amount: 2.0, price_usd: Some(100.0) },
+            Token { symbol: "B".into(), chain: Chain::Solana, amount: 5.0, price_usd: None},
+            Token { symbol: "C".into(), chain: Chain::Ethereum, amount: 1.0, price_usd: Some(50.0) },
+        ];
+        assert_eq!(total_usd(&tokens), 250.0);
+    }
+}
