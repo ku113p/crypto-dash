@@ -9,7 +9,7 @@ use models::*;
 use routes::*;
 
 use axum::{Router, routing::get};
-use std::sync::{Arc, Mutex};
+use std::{collections::HashMap, sync::{Arc, Mutex}};
 
 #[tokio::main]
 async fn main() {
@@ -42,17 +42,36 @@ async fn main() {
         .expect("failed to create client");
 
     let cache = Arc::new(Mutex::new(Vec::<Token>::new()));
+    let sources = make_sources(&config).expect("fauked to build sources");
+    let price_ids: Vec<String> = sources
+        .iter()
+        .map(|s| s.price_ids())
+        .flatten()
+        .collect();
 
     let snap_pool = pool.clone();
     let snap_client = client.clone();
     let snap_cache = cache.clone();
-    let snap_config = config.clone();
 
     tokio::spawn(async move {
+        let mut cached_prices: HashMap<String, Price> = HashMap::new();
         let mut ticker = tokio::time::interval(tokio::time::Duration::from_secs(300));
         loop {
             ticker.tick().await;
-            let tokens = match build_portfolio(&snap_client, &snap_config).await {
+            let prices = match fetch_prices(&snap_client, &price_ids).await {
+                Ok(p) => {
+                    cached_prices = p.clone();
+                    p
+                },
+                Err(e) => {
+                    tracing::warn!("price fetch failed, using cached: {e}");
+                    if cached_prices.is_empty() {
+                        continue;
+                    }
+                    cached_prices.clone()
+                },
+            };
+            let tokens = match build_portfolio(&snap_client, &sources, &prices).await {
                 Ok(t) => t,
                 Err(e) => {
                     tracing::error!("snapshot fetch failed: {e}");
@@ -67,11 +86,23 @@ async fn main() {
                 .as_secs()
                 .to_string();
 
-            let _ = sqlx::query("INSERT INTO snapshots (ts, total_usd) VALUES (?, ?)")
+            if let Err(e) = sqlx::query("INSERT INTO snapshots (ts, total_usd) VALUES (?, ?);")
                 .bind(ts)
                 .bind(total)
                 .execute(&snap_pool)
-                .await;
+                .await {
+                    tracing::error!("failed to insert snapshot: {e}");
+                }
+
+            if let Err(e) = sqlx::query("
+            DELETE FROM snapshots
+            WHERE id NOT IN (
+                SELECT id FROM snapshots ORDER BY id DESC LIMIT 500
+            )")
+                .execute(&snap_pool)
+                .await {
+                    tracing::error!("failed to prube snapshots: {e}")
+                }
 
             *snap_cache.lock().unwrap() = tokens;
 

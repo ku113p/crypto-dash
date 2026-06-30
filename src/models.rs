@@ -5,6 +5,7 @@ pub enum Chain {
     Solana,
     Ethereum,
     Bitcoin,
+    OffChain,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -24,7 +25,7 @@ impl Token {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct Price {
     pub usd: f64
 }
@@ -83,7 +84,7 @@ pub fn total_usd(tokens: &[Token]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+use super::*;
 
     #[test]
     fn value_usd_multiplies_amount_by_price() {
@@ -105,5 +106,19 @@ mod tests {
             Token { symbol: "C".into(), chain: Chain::Ethereum, amount: 1.0, price_usd: Some(50.0) },
         ];
         assert_eq!(total_usd(&tokens), 250.0);
+    }
+
+    #[test]
+    fn test_parse_hex_balance() {
+        let resp = EthJRPCResponse { result: "0x0de0b6b3a7640000".to_string() };
+        assert_eq!(resp.raw_u128(), Ok(1_000_000_000_000_000_000u128));
+    }
+
+    #[test]
+    fn test_convert() -> Result<(), Box<dyn std::error::Error>> {
+         let resp = EthJRPCResponse { result: "0x0de0b6b3a7640000".to_string() };
+         assert!((resp.eth()? - 1.0).abs() < 1e-10);
+
+         Ok(())
     }
 }

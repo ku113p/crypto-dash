@@ -21,6 +21,12 @@ pub enum AppError {
 
     #[error("db error: {0}")]
     Db(#[from] sqlx::Error),
+
+    #[error("read file error: {0}")]
+    ReadFile(#[from] std::io::Error),
+
+    #[error("parse toml error: {0}")]
+    ParseToml(#[from] toml::de::Error),
 }
 
 impl IntoResponse for AppError {

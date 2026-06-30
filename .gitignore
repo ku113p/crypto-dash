@@ -10,3 +10,6 @@
 
 # local SQLite db
 /portfolio.db*
+
+# Personal holdings — never commit real data
+/holdings.toml

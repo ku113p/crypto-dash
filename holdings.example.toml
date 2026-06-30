@@ -1,0 +1,28 @@
+# Copy this file to holdings.toml and fill in your real values.
+# holdings.toml is gitignored — never commit it.
+
+[[holdings]]
+label = "BTC (Binance)"
+amount = 0.5
+coingecko_id = "bitcoin"
+
+[[holdings]]
+label = "ETH (Kraken)"
+amount = 1.2
+coingecko_id = "ethereum"
+
+[[holdings]]
+label = "USDT (cash)"
+amount = 500.0
+coingecko_id = "tether"
+
+# Entries without a coingecko_id are included in the total at face value (amount = USD).
+# Useful for bank balances, cash, etc.
+[[holdings]]
+label = "USD (bank)"
+amount = 1000.0
+
+[[holdings]]
+label = "EURO (bank)"
+amount = 1000.0
+price_usd = 1.1

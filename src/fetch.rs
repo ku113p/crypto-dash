@@ -1,12 +1,13 @@
 use crate::{config::Config, models::*, error::AppError};
 
-use std::collections::{HashMap, HashSet};
+use std::{collections::HashMap, fs};
 
 use async_trait::async_trait;
+use reqwest::Client;
 use serde::Deserialize;
 
 #[async_trait]
-trait BalanceSource: Send + Sync {
+pub trait BalanceSource: Send + Sync {
     async fn fetch (
         &self,
         client: &reqwest::Client,
@@ -95,6 +96,30 @@ struct SolanaTokenSource {
 struct MintInfo {
     symbol: String,
     coingecko_id: String,
+}
+
+struct ManualSource {
+    holdings: Vec<Holding>,
+}
+
+#[derive(Deserialize)]
+struct HoldingsFile {
+    holdings: Vec<Holding>,
+}
+
+impl ManualSource {
+    fn from_path(path: String) -> Result<Self, AppError> {
+        let raw = fs::read_to_string(&path)?;
+        Ok(ManualSource { holdings: toml::from_str::<HoldingsFile>(&raw)?.holdings })
+    }
+}
+
+#[derive(Deserialize)]
+struct Holding {
+    label: String,
+    amount: f64,
+    coingecko_id: Option<String>,
+    price_usd: Option<f64>,
 }
 
 #[async_trait]
@@ -268,11 +293,51 @@ impl BalanceSource for SolanaTokenSource {
     }
 }
 
-pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Result<Vec<Token>, AppError> {
+#[async_trait]
+impl BalanceSource for ManualSource {
+    async fn fetch(&self, _: &reqwest::Client, prices: &HashMap<String, Price>) -> Result<Vec<Token>, AppError> {
+        Ok(self.holdings
+            .iter()
+            .map(|h| {
+                let price_usd = h.coingecko_id.clone()
+                    .map_or(h.price_usd, |c| prices
+                            .get(&c)
+                            .map(|p| p.usd));
+                Token { 
+                    symbol: h.label.clone(),
+                    chain: Chain::OffChain,
+                    amount: h.amount,
+                    price_usd,
+                }
+            })
+            .collect()
+        )
+    }
+
+    fn price_ids(&self) -> Vec<String> {
+        self.holdings
+            .iter()
+            .map(|h| h.coingecko_id.clone())
+            .flatten()
+            .collect()
+    }
+}
+
+pub async fn build_portfolio(client: &reqwest::Client, sources: &[Box<dyn BalanceSource>], prices: &HashMap<String, Price>) -> Result<Vec<Token>, AppError> {
+    let mut portfolio = Vec::new();
+    for src in sources {
+        portfolio.extend(src.fetch(client, &prices).await?);
+    }
+
+    Ok(portfolio)
+}
+
+pub fn make_sources(config: &Config) -> Result<Vec<Box<dyn BalanceSource>>, AppError> {
     let arb_rpc = format!("https://arbitrum-mainnet.infura.io/v3/{}", config.infura_key);
     let main_rpc = format!("https://mainnet.infura.io/v3/{}", config.infura_key);
     
     let mut sources: Vec<Box<dyn BalanceSource>> = vec![
+        Box::new(ManualSource::from_path("holdings.toml".to_string())?),
         Box::new(BitcoinSource { address: config.btc_address.clone() }),
         Box::new(EthereumSource { addresses: config.eth_addresses.clone(), infura_key: config.infura_key.clone() }),
         Box::new(SolanaSource { address: config.sol_address.clone() }),
@@ -297,7 +362,7 @@ pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Resul
                 contract: config.usdc_address.clone(),
                 holder: address.clone(),
                 decimals: 6, 
-                symbol: "USDC".to_string(), 
+                symbol: "sUSDC".to_string(), 
                 chain: Chain::Ethereum, 
                 coingecko_id: "usd-coin".to_string(),
             }),
@@ -315,7 +380,7 @@ pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Resul
                 contract: config.ausdc_address.clone(),
                 holder: address.clone(),
                 decimals: 6, 
-                symbol: "USDC".to_string(), 
+                symbol: "aUSDC".to_string(), 
                 chain: Chain::Ethereum, 
                 coingecko_id: "usd-coin".to_string(),
             }),
@@ -324,7 +389,7 @@ pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Resul
                 contract: config.ausdt_address.clone(),
                 holder: address.clone(),
                 decimals: 6, 
-                symbol: "USDT".to_string(), 
+                symbol: "aUSDT".to_string(), 
                 chain: Chain::Ethereum, 
                 coingecko_id: "usdt0".to_string(),
             }),
@@ -342,22 +407,12 @@ pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Resul
         sources.extend(to_extend);
     }
 
-    let coins_ids = sources
-        .iter()
-        .flat_map(|s| s.price_ids())
-        .collect::<HashSet<String>>()
-        .into_iter()
-        .collect::<Vec<String>>()
-        .join(",");
+    Ok(sources)
+}
 
-    let url = format!("https://api.coingecko.com/api/v3/simple/price?ids={coins_ids}&vs_currencies=usd");
+pub async fn fetch_prices(client: &Client, ids: &[String]) -> Result<HashMap<String, Price>, AppError> {
+    let url = format!("https://api.coingecko.com/api/v3/simple/price?ids={}&vs_currencies=usd", ids.join(","));
     let body = client.get(url).send().await?.text().await?;
-    let prices: HashMap<String, Price> = serde_json::from_str(&body)?;
-
-    let mut portfolio = Vec::new();
-    for src in &sources {
-        portfolio.extend(src.fetch(client, &prices).await?);
-    }
-
-    Ok(portfolio)
+    
+    Ok(serde_json::from_str(&body)?)
 }
