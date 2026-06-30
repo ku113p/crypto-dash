@@ -49,7 +49,7 @@ async fn main() {
     let snap_config = config.clone();
 
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(tokio::time::Duration::from_secs(15));
+        let mut ticker = tokio::time::interval(tokio::time::Duration::from_secs(300));
         loop {
             ticker.tick().await;
             let tokens = match build_portfolio(&snap_client, &snap_config).await {

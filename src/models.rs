@@ -56,12 +56,12 @@ pub struct EthJRPCResponse {
 }
 
 impl EthJRPCResponse {
-    pub fn wei(&self) -> Result<u128, std::num::ParseIntError> {
+    pub fn raw_u128(&self) -> Result<u128, std::num::ParseIntError> {
         u128::from_str_radix(&self.result[2..], 16)
     }
 
     pub fn eth(&self) -> Result<f64, std::num::ParseIntError> {
-        Ok(self.wei()? as f64 / 1e18)
+        Ok(self.raw_u128()? as f64 / 1e18)
     }
 }
 

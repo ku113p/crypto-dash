@@ -6,6 +6,11 @@ pub struct Config {
     pub btc_address: String,
     pub sol_address: String,
     pub eth_addresses: Vec<String>,
+    pub ausdc_address: String,
+    pub ausdt_address: String,
+    pub susds_address: String,
+    pub usdc_address: String,
+    pub usdt_address: String,
 }
 
 impl Config {
@@ -18,6 +23,11 @@ impl Config {
                 .split(',')
                 .map(|s| s.to_string())
                 .collect(),
+            ausdc_address: std::env::var("AAVE_ARB_AUSDC")?,
+            ausdt_address: std::env::var("AAVE_ARB_AUSDT")?,
+            susds_address: std::env::var("SUSDS")?,
+            usdc_address: std::env::var("ARB_USDC")?,
+            usdt_address: std::env::var("ARB_USDT")?,
         })
     }
 }

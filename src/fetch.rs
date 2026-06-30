@@ -22,6 +22,26 @@ struct SolanaSource { address: String }
 
 struct EthereumSource { addresses: Vec<String>, infura_key: String }
 
+struct Erc20Source {
+    rpc_url: String,
+    contract: String,
+    holder: String,
+    decimals: u32,
+    symbol: String,
+    chain: Chain,
+    coingecko_id: String,
+}
+
+struct Erc4626Source {
+    rpc_url: String,
+    vault: String,
+    holder: String,
+    decimals: u32,
+    symbol: String,
+    chain: Chain,
+    coingecko_id: String,
+}
+
 #[async_trait]
 impl BalanceSource for BitcoinSource {
     async fn fetch(&self, client: &reqwest::Client, prices: &HashMap<String, Price>) -> Result<Vec<Token>, AppError> {
@@ -95,12 +115,122 @@ impl BalanceSource for EthereumSource {
     }
 }
 
+#[async_trait]
+impl BalanceSource for Erc20Source {
+    async fn fetch(&self, client: &reqwest::Client, prices: &HashMap<String, Price>) -> Result<Vec<Token>, AppError> {
+        let holder = self.holder.trim_start_matches("0x");
+        let arg = format!("{holder:0>64}");
+        let data = format!("0x70a08231{arg}");
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "eth_call",
+            "params": [{"to": self.contract, "data": data}, "latest"]
+        });
+        let body = client.post(&self.rpc_url).json(&body).send().await?.text().await?;
+        let info: EthJRPCResponse = serde_json::from_str(&body)?;
+        let amount = info.raw_u128()? as f64 / 10u128.pow(self.decimals) as f64;
+        let price_usd = prices.get(&self.coingecko_id).map(|p| p.usd);
+        Ok(vec![Token { symbol: self.symbol.clone(), chain: self.chain.clone(), amount, price_usd}])
+    }
+
+    fn price_ids(&self) -> Vec<String> {
+        vec![self.coingecko_id.clone()]
+    }
+}
+
+#[async_trait]
+impl BalanceSource for Erc4626Source {
+    async fn fetch(&self, client: &reqwest::Client, prices: &HashMap<String, Price>) -> Result<Vec<Token>, AppError> {
+        let body_builder = |d: String| serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "eth_call",
+            "params": [{"to": self.vault, "data": d}, "latest"]
+        });
+        
+        let holder = self.holder.trim_start_matches("0x");
+        let arg = format!("{holder:0>64}");
+        let data = format!("0x70a08231{arg}");
+        let body = body_builder(data);
+        let body = client.post(&self.rpc_url).json(&body).send().await?.text().await?;
+        let info: EthJRPCResponse = serde_json::from_str(&body)?;
+
+        let data = format!("0x07a2d13a{}", info.result.trim_start_matches("0x"));
+        let body = body_builder(data);
+        let body = client.post(&self.rpc_url).json(&body).send().await?.text().await?;
+        let info: EthJRPCResponse = serde_json::from_str(&body)?;
+        let amount = info.raw_u128()? as f64 / 10u128.pow(self.decimals) as f64;
+        let price_usd = prices.get(&self.coingecko_id).map(|p| p.usd);
+
+        Ok(vec![Token { symbol: self.symbol.clone(), chain: self.chain.clone(), amount, price_usd }])
+    }
+
+    fn price_ids(&self) -> Vec<String> {
+        vec![self.coingecko_id.clone()]
+    }
+}
+
 pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Result<Vec<Token>, AppError> {
-    let sources: Vec<Box<dyn BalanceSource>> = vec![
+    let arb_rpc = format!("https://arbitrum-mainnet.infura.io/v3/{}", config.infura_key);
+    let main_rpc = format!("https://mainnet.infura.io/v3/{}", config.infura_key);
+    
+    let mut sources: Vec<Box<dyn BalanceSource>> = vec![
         Box::new(BitcoinSource { address: config.btc_address.clone() }),
         Box::new(EthereumSource { addresses: config.eth_addresses.clone(), infura_key: config.infura_key.clone() }),
         Box::new(SolanaSource { address: config.sol_address.clone() }),
     ];
+    for address in &config.eth_addresses {
+        let to_extend: Vec<Box<dyn BalanceSource>> = vec![
+            Box::new(Erc20Source {
+                rpc_url: arb_rpc.clone(),
+                contract: config.usdc_address.clone(),
+                holder: address.clone(),
+                decimals: 6, 
+                symbol: "USDC".to_string(), 
+                chain: Chain::Ethereum, 
+                coingecko_id: "usd-coin".to_string(),
+            }),
+            Box::new(Erc20Source {
+                rpc_url: arb_rpc.clone(),
+                contract: config.usdt_address.clone(),
+                holder: address.clone(),
+                decimals: 6, 
+                symbol: "USDT".to_string(), 
+                chain: Chain::Ethereum, 
+                coingecko_id: "usdt0".to_string(),
+            }),
+            Box::new(Erc20Source {
+                rpc_url: arb_rpc.clone(),
+                contract: config.ausdc_address.clone(),
+                holder: address.clone(),
+                decimals: 6, 
+                symbol: "USDC".to_string(), 
+                chain: Chain::Ethereum, 
+                coingecko_id: "usd-coin".to_string(),
+            }),
+            Box::new(Erc20Source {
+                rpc_url: arb_rpc.clone(),
+                contract: config.ausdt_address.clone(),
+                holder: address.clone(),
+                decimals: 6, 
+                symbol: "USDT".to_string(), 
+                chain: Chain::Ethereum, 
+                coingecko_id: "usdt0".to_string(),
+            }),
+            Box::new(Erc4626Source {
+                rpc_url: main_rpc.clone(),
+                vault: config.susds_address.clone(),
+                holder: address.clone(),
+                decimals: 18,
+                symbol: "USDS".to_string(),
+                chain: Chain::Ethereum,
+                coingecko_id: "usds".to_string(),
+            }),
+        ];
+        
+        sources.extend(to_extend);
+    }
 
     let coins_ids = sources
         .iter()
