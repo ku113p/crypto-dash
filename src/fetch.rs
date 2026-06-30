@@ -3,6 +3,7 @@ use crate::{config::Config, models::*, error::AppError};
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
+use serde::Deserialize;
 
 #[async_trait]
 trait BalanceSource: Send + Sync {
@@ -39,6 +40,60 @@ struct Erc4626Source {
     decimals: u32,
     symbol: String,
     chain: Chain,
+    coingecko_id: String,
+}
+
+#[derive(Deserialize)]
+struct SolTokensResp {
+    result: SolTokensResult,
+}
+
+#[derive(Deserialize)]
+struct SolTokensResult {
+    value: Vec<SolTokensValue>,
+}
+
+#[derive(Deserialize)]
+struct SolTokensValue {
+    account: SolTokensAccount,
+}
+
+#[derive(Deserialize)]
+struct SolTokensAccount {
+    data: SolTokensAccountData,
+}
+
+#[derive(Deserialize)]
+struct SolTokensAccountData {
+    parsed: SolTokensAccountDataParsed,
+}
+
+#[derive(Deserialize)]
+struct SolTokensAccountDataParsed {
+    info: SolTokensAccountInfo,
+}
+
+#[derive(Deserialize)]
+struct SolTokensAccountInfo {
+    mint: String,
+    #[serde[rename="tokenAmount"]]
+    token_amount: SolTokensAmount,
+}
+
+#[derive(Deserialize)]
+struct SolTokensAmount {
+    #[serde[rename="uiAmount"]]
+    ui_amount: f64
+}
+
+struct SolanaTokenSource {
+    owner: String,
+    chain: Chain,
+    mints: HashMap<String, MintInfo>
+}
+
+struct MintInfo {
+    symbol: String,
     coingecko_id: String,
 }
 
@@ -171,6 +226,48 @@ impl BalanceSource for Erc4626Source {
     }
 }
 
+#[async_trait]
+impl BalanceSource for SolanaTokenSource {
+    async fn fetch(&self, client: &reqwest::Client, prices: &HashMap<String, Price>) -> Result<Vec<Token>, AppError> {
+        let url = "https://api.mainnet-beta.solana.com";
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "getTokenAccountsByOwner",
+            "params": [
+                self.owner,
+                {"programId":"TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"},
+                {"encoding":"jsonParsed"}
+            ]
+        });
+        let body = client.post(url).json(&body).send().await?.text().await?;
+        let info: SolTokensResp = serde_json::from_str(&body)?;
+        let tokens = info.result.value
+            .iter()
+            .map(|v| {
+                let info = &v.account.data.parsed.info;
+                self.mints.get(&info.mint)
+                .map(|m| {
+                    let price_usd = prices.get(&m.coingecko_id).map(|p| p.usd);
+                    Token {
+                        symbol: m.symbol.clone(),
+                        chain: self.chain.clone(),
+                        amount: info.token_amount.ui_amount,
+                        price_usd
+                    }
+                })
+            })
+            .flatten()
+            .collect();
+
+        Ok(tokens)
+    }
+
+    fn price_ids(&self) -> Vec<String> {
+        self.mints.iter().map(|(_, m)| m.coingecko_id.clone()).collect()
+    }
+}
+
 pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Result<Vec<Token>, AppError> {
     let arb_rpc = format!("https://arbitrum-mainnet.infura.io/v3/{}", config.infura_key);
     let main_rpc = format!("https://mainnet.infura.io/v3/{}", config.infura_key);
@@ -179,6 +276,19 @@ pub async fn build_portfolio(client: &reqwest::Client, config: &Config) -> Resul
         Box::new(BitcoinSource { address: config.btc_address.clone() }),
         Box::new(EthereumSource { addresses: config.eth_addresses.clone(), infura_key: config.infura_key.clone() }),
         Box::new(SolanaSource { address: config.sol_address.clone() }),
+        Box::new(SolanaTokenSource { 
+            owner: config.sol_address.clone(),
+            chain: Chain::Solana,
+            mints: HashMap::from_iter(
+                vec![(
+                    "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn".to_string(),
+                    MintInfo {
+                        symbol: "jitoSOL".to_string(),
+                        coingecko_id: "jito-staked-sol".to_string()
+                    }
+                )]
+            )
+        }),
     ];
     for address in &config.eth_addresses {
         let to_extend: Vec<Box<dyn BalanceSource>> = vec![
