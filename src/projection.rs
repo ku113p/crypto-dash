@@ -34,3 +34,30 @@ pub fn project(tokens: &[Token], config: &ProjectionConfig, months: u32) -> Vec<
 
     points
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::*;
+
+    #[test]
+    fn one_project() {
+        let t = Token {
+            symbol: "TEST".to_string(),
+            amount: 1000.0,
+            price_usd: Some(1.0),
+            chain: Chain::OffChain,
+            category: Category::Crypto,
+            deployed: false,
+        };
+        let config = ProjectionConfig { positions: vec![ProjectionEntry {
+            symbol: "TEST".to_string(),
+            annual_apy: 0.12,
+            monthly_contribution: 0.0, }] };
+        
+        let points = project(&[t], &config, 12);
+
+        assert!((points[0].total_usd - 1000.0).abs() < 1e-10);
+        assert!((points[12].total_usd - 1120.0).abs() < 1e-10);
+    }
+}
