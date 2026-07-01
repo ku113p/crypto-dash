@@ -400,9 +400,9 @@ function drawHistoryChart(values) {
 
   const levels = [max, min + (max - min) * 0.5, min];
   const grid = levels.map((v) => {
-    const yy = y(v).toFixed(1);
+    const yy = parseFloat(y(v).toFixed(1));
     return `<line x1="${pl}" y1="${yy}" x2="${(pl + iW).toFixed(1)}" y2="${yy}" stroke="${gridLine}" stroke-width="1"/>
-      <text x="0" y="${yy}" fill="${faint}" font-size="9.5" dominant-baseline="middle">${fmt(v)}</text>`;
+      <text x="0" y="${(yy - 4).toFixed(1)}" fill="${faint}" font-size="9.5">${fmt(v)}</text>`;
   }).join("");
 
   svg.innerHTML = `
