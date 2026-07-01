@@ -114,11 +114,11 @@
 
   /* donuts */
   .donuts-mini { display: flex; gap: 16px; margin-top: 10px; flex-wrap: wrap; }
-  .donut-col { flex: 1; min-width: 118px; }
+  .donut-col { flex: 1; min-width: 118px; display: flex; flex-direction: column; }
   .donut-col h3 { font-size: 9.5px; color: var(--ink-faint); text-transform: uppercase; letter-spacing: .1em; margin: 0 0 8px; font-weight: 600; }
-  .donut-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .donut-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; justify-content: space-between; }
   .donut-legend { width: 100%; }
-  .donut-leg { display: flex; align-items: center; gap: 7px; padding: 2px 0; font-size: 11px; }
+  .donut-leg { display: flex; align-items: center; gap: 7px; padding: 2px 0; font-size: 11px; cursor: default; }
   .donut-leg .swatch { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
   .donut-leg .leg-pct { margin-left: auto; color: var(--ink-faint); }
 
@@ -270,7 +270,7 @@ function render() {
   const denom = total > 0 ? total : 1;
   document.getElementById("tokens").innerHTML = rows.map((r) => {
     const pct = (r.v / denom) * 100;
-    return `<div class="arow">
+    return `<div class="arow" title="${r.label} — ${fmt(r.v)} of ${fmt(total)}">
       <span class="dot" style="background:${r.color}"></span>
       <span class="sym">${r.label}<small>${r.chainLabel}</small></span>
       <span class="pct">${pct.toFixed(1)}%</span>
@@ -317,7 +317,7 @@ function drawDonut(containerId, groups, opts = {}) {
       const el = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none"
         stroke="${color}" stroke-width="${sw}"
         stroke-dasharray="${arc.toFixed(2)} ${circ.toFixed(2)}"
-        transform="rotate(${angle - 90} ${cx} ${cy})" />`;
+        transform="rotate(${angle - 90} ${cx} ${cy})"><title>${g.name}: ${fmt(g.value_usd)} (${(frac * 100).toFixed(1)}%)</title></circle>`;
       angle += frac * 360;
       return { el, color, label: g.name, pct: frac * 100 };
     });
