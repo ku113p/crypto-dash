@@ -117,6 +117,15 @@
     </div>
   </div>
 
+  <div class="proj-header" style="margin-top:16px">
+    <h2 style="font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:0">
+      Allocation <span id="alloc-when" style="color:var(--dim);font-weight:400;text-transform:none;letter-spacing:0">— now</span>
+    </h2>
+    <div class="hz-btns">
+      <button class="hz active" id="alloc-now" data-mode="now">Now</button>
+      <button class="hz" id="alloc-future" data-mode="future">Future</button>
+    </div>
+  </div>
   <div class="donuts">
     <div class="panel">
       <h2>By Category</h2>
@@ -276,13 +285,18 @@ function drawDonut(containerId, groups) {
   container.innerHTML = svgEl + `<div class="donut-legend">${legend}</div>`;
 }
 
+let allocMode = "now";
+
 async function loadAllocation() {
-  const res = await fetch("/allocation");
-  if (!res.ok) throw new Error("/allocation " + res.status);
+  const url = allocMode === "future" ? `/allocation/future?years=${activeYears}` : "/allocation";
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(url + " " + res.status);
   const data = await res.json();
   drawDonut("donut-category",   data.by_category);
   drawDonut("donut-chain",      data.by_chain);
   drawDonut("donut-deployment", data.by_deployment);
+  document.getElementById("alloc-when").textContent =
+    allocMode === "future" ? `— in ${activeYears}y` : "— now";
 }
 
 async function refresh() {
@@ -356,12 +370,22 @@ function drawProjection(points, years) {
     <circle cx="${x(points.length-1).toFixed(1)}" cy="${y(last).toFixed(1)}" r="4" fill="#4cc38a"/>`;
 }
 
-document.querySelectorAll(".hz").forEach(btn => {
+document.querySelectorAll(".hz[data-years]").forEach(btn => {
   btn.addEventListener("click", () => {
-    document.querySelectorAll(".hz").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".hz[data-years]").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     activeYears = parseInt(btn.dataset.years);
     loadProjection(activeYears).catch(e => console.error(e));
+    if (allocMode === "future") loadAllocation().catch(e => console.error(e));
+  });
+});
+
+document.querySelectorAll(".hz[data-mode]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".hz[data-mode]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    allocMode = btn.dataset.mode;
+    loadAllocation().catch(e => console.error(e));
   });
 });
 
