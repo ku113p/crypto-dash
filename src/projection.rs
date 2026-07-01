@@ -35,6 +35,24 @@ pub fn project(tokens: &[Token], config: &ProjectionConfig, months: u32) -> Vec<
     points
 }
 
+pub fn project_tokens(tokens: &[Token], config: &ProjectionConfig, months: u32) -> Vec<Token> {
+    tokens.iter().map(|t| {
+        let entry = config.positions
+            .iter()
+            .find(|p| p.symbol == t.symbol);
+        let future_value = match entry {
+            None => t.value_usd(),
+            Some(p) => {
+                let rate = (1.0 + p.annual_apy).powf(1.0/12.0) - 1.0;
+                let mut v = t.value_usd();
+                for _ in 0..months { v = v*(1.0 + rate) + p.monthly_contribution; }
+                v
+            },
+        };
+        Token { amount: 1.0, price_usd: Some(future_value), ..t.clone() }
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -119,6 +119,7 @@ async fn main() {
         .route("/portfolio/{symbol}", get(one_token))
         .route("/history", get(history))
         .route("/allocation", get(allocation))
+        .route("/allocation/future", get(allocation_future))
         .route("/projection", get(projection_h))
         .route("/", get(index))
         .with_state(state);

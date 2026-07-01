@@ -1,5 +1,5 @@
 use crate::error::AppError;
-use crate::projection::project;
+use crate::projection::*;
 use crate::{models::*};
 
 use axum::{Json};
@@ -42,6 +42,10 @@ pub async fn history(State(state): State<AppState>) -> Result<Json<Vec<Snapshot>
 pub async fn allocation(State(state): State<AppState>) -> Result<Json<AllocationResponse>, AppError> {
     let tokens = state.portfolio.lock().unwrap().clone();
 
+    tokens_to_allocation_response(tokens)
+}
+
+fn tokens_to_allocation_response(tokens: Vec<Token>) -> Result<Json<AllocationResponse>, AppError> {
     let mut total_usd: f64 = 0.0;
     let mut by_chain = HashMap::new();
     let mut by_category =  HashMap::new();
@@ -74,6 +78,19 @@ pub async fn projection_h(
     let tokens = state.portfolio.lock().unwrap().clone();
     let result = project(&tokens, &state.projection, q.years.unwrap_or(10) * 12);
     Ok(Json(result))
+}
+
+pub async fn allocation_future(
+    State(state): State<AppState>,
+    Query(q): Query<ProjectionQuery>,
+) -> Result<Json<AllocationResponse>, AppError> {
+    let tokens = project_tokens(
+        &state.portfolio.lock().unwrap().clone(),
+        &state.projection,
+        q.years.unwrap_or(5) * 12
+    );
+
+    tokens_to_allocation_response(tokens)
 }
 
 // frontend page (agent-owned) — served at "/", calls /portfolio and /history
