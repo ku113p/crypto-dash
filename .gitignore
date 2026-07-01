@@ -13,3 +13,4 @@
 
 # Personal holdings — never commit real data
 /holdings.toml
+/projection.toml

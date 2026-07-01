@@ -1,0 +1,29 @@
+[[positions]]
+symbol = "aUSDC"
+annual_apy = 0.03
+monthly_contribution = 100.0
+
+[[positions]]
+symbol = "aUSDT"
+annual_apy = 0.03
+monthly_contribution = 100.0
+
+[[positions]]
+symbol = "sUSDS"
+annual_apy = 0.04
+monthly_contribution = 100.0
+
+[[positions]]
+symbol = "jitoSOL"
+annual_apy = 0.06
+monthly_contribution = 50
+
+[[positions]]
+symbol = "BTC"
+annual_apy = 0.0
+monthly_contribution = 50
+
+[[positions]]
+symbol = "ETH"
+annual_apy = 0.0
+monthly_contribution = 50
