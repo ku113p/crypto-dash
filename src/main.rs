@@ -2,6 +2,7 @@ mod config;
 mod error;
 mod fetch;
 mod models;
+mod projection;
 mod routes;
 use config::*;
 use fetch::*;
@@ -20,6 +21,7 @@ async fn main() {
         .init();
 
     let config = Config::from_env().expect("failed to load config from env");
+    let projection_config = ProjectionConfig::from_path("projection.toml").expect("failed to build projection");
 
     let pool = sqlx::SqlitePool::connect("sqlite:portfolio.db?mode=rwc")
         .await
@@ -110,12 +112,14 @@ async fn main() {
         }
     });
 
-    let state = AppState { pool, portfolio: cache };
+    let state = AppState { pool, portfolio: cache, projection: projection_config };
     
     let app = Router::new()
         .route("/portfolio", get(portfolio))
         .route("/portfolio/{symbol}", get(one_token))
         .route("/history", get(history))
+        .route("/allocation", get(allocation))
+        .route("/projection", get(projection_h))
         .route("/", get(index))
         .with_state(state);
 

@@ -1,5 +1,6 @@
 use crate::error::AppError;
-use crate::models::*;
+use crate::projection::project;
+use crate::{models::*};
 
 use axum::{Json};
 use axum::extract::{Path, State, Query};
@@ -66,6 +67,15 @@ pub async fn allocation(State(state): State<AppState>) -> Result<Json<Allocation
     Ok(Json(AllocationResponse { by_chain, by_category, by_deployment }))
 }
 
+pub async fn projection_h(
+    State(state): State<AppState>,
+    Query(q): Query<ProjectionQuery>,
+) -> Result<Json<Vec<MonthlyPoint>>, AppError> {
+    let tokens = state.portfolio.lock().unwrap().clone();
+    let result = project(&tokens, &state.projection, q.years.unwrap_or(10) * 12);
+    Ok(Json(result))
+}
+
 // frontend page (agent-owned) — served at "/", calls /portfolio and /history
 pub async fn index() -> Html<&'static str> {
     Html(include_str!("../static/index.html"))
@@ -75,4 +85,5 @@ pub async fn index() -> Html<&'static str> {
 pub struct AppState {
     pub pool: sqlx::SqlitePool,
     pub portfolio: Arc<Mutex<Vec<Token>>>,
+    pub projection: ProjectionConfig,
 }

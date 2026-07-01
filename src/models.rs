@@ -1,4 +1,8 @@
+use std::fs;
+
 use serde::{Deserialize, Serialize};
+
+use crate::error::AppError;
 
 #[derive(Clone, Debug, Serialize)]
 pub enum Chain {
@@ -99,6 +103,34 @@ pub struct AllocationGroup {
 #[derive(Deserialize)]
 pub struct PortfolioQuery {
     pub min_usd: Option<f64>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct ProjectionEntry { 
+    pub symbol: String, 
+    pub annual_apy: f64, 
+    pub monthly_contribution: f64,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct ProjectionConfig { pub positions: Vec<ProjectionEntry> }
+
+impl ProjectionConfig {
+    pub fn from_path(path: &str) -> Result<Self, AppError> {
+        let text = fs::read_to_string(path)?;
+        Ok(toml::from_str(&text)?)
+    }
+}
+
+#[derive(Serialize)]
+pub struct MonthlyPoint {
+    pub month: u32,
+    pub total_usd: f64,
+}
+
+#[derive(Deserialize)]
+pub struct ProjectionQuery {
+    pub years: Option<u32>
 }
 
 pub fn total_usd(tokens: &[Token]) -> f64 {
