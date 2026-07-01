@@ -32,6 +32,8 @@ struct Erc20Source {
     symbol: String,
     chain: Chain,
     coingecko_id: String,
+    category: Category,
+    deployed: bool,
 }
 
 struct Erc4626Source {
@@ -117,6 +119,8 @@ impl ManualSource {
 #[derive(Deserialize)]
 struct Holding {
     label: String,
+    category: Option<Category>,
+    deployed: Option<bool>,
     amount: f64,
     coingecko_id: Option<String>,
     price_usd: Option<f64>,
@@ -131,7 +135,7 @@ impl BalanceSource for BitcoinSource {
         let sats = info.chain_stats.funded_txo_sum - info.chain_stats.spent_txo_sum;
         let amount = sats as f64 / 100_000_000.0;
         let price = prices.get("bitcoin").ok_or(AppError::MissingPrice("bitcoin".into()))?.usd;
-        Ok(vec![Token { symbol: String::from("BTC"), chain: Chain::Bitcoin, amount: amount, price_usd: Some(price)}])
+        Ok(vec![Token { symbol: String::from("BTC"), category: Category::Crypto, deployed: false, chain: Chain::Bitcoin, amount: amount, price_usd: Some(price)}])
     }
 
     fn price_ids(&self) -> Vec<String> {
@@ -154,7 +158,7 @@ impl BalanceSource for SolanaSource {
         let lamports = info.result.value;
         let sol = lamports as f64 / 1_000_000_000.0;
         let price = prices.get("solana").ok_or(AppError::MissingPrice("solana".into()))?.usd;
-        Ok(vec![Token { symbol: String::from("SOL"), chain: Chain::Solana, amount: sol, price_usd: Some(price)}])
+        Ok(vec![Token { symbol: String::from("SOL"), category: Category::Crypto, deployed: false, chain: Chain::Solana, amount: sol, price_usd: Some(price)}])
     }
 
     fn price_ids(&self) -> Vec<String> {
@@ -187,7 +191,7 @@ impl BalanceSource for EthereumSource {
 
         let price = prices.get("ethereum").ok_or(AppError::MissingPrice("ethereum".into()))?.usd;
 
-        Ok(vec![Token { symbol: String::from("ETH"), chain: Chain::Ethereum, amount: total_eth, price_usd: Some(price)}])
+        Ok(vec![Token { symbol: String::from("ETH"), category: Category::Crypto, deployed: false, chain: Chain::Ethereum, amount: total_eth, price_usd: Some(price)}])
     }
 
     fn price_ids(&self) -> Vec<String> {
@@ -211,7 +215,7 @@ impl BalanceSource for Erc20Source {
         let info: EthJRPCResponse = serde_json::from_str(&body)?;
         let amount = info.raw_u128()? as f64 / 10u128.pow(self.decimals) as f64;
         let price_usd = prices.get(&self.coingecko_id).map(|p| p.usd);
-        Ok(vec![Token { symbol: self.symbol.clone(), chain: self.chain.clone(), amount, price_usd}])
+        Ok(vec![Token { symbol: self.symbol.clone(), category: self.category.clone(), deployed: self.deployed, chain: self.chain.clone(), amount, price_usd}])
     }
 
     fn price_ids(&self) -> Vec<String> {
@@ -243,7 +247,7 @@ impl BalanceSource for Erc4626Source {
         let amount = info.raw_u128()? as f64 / 10u128.pow(self.decimals) as f64;
         let price_usd = prices.get(&self.coingecko_id).map(|p| p.usd);
 
-        Ok(vec![Token { symbol: self.symbol.clone(), chain: self.chain.clone(), amount, price_usd }])
+        Ok(vec![Token { symbol: self.symbol.clone(), category: Category::Stablecoin, deployed: true, chain: self.chain.clone(), amount, price_usd }])
     }
 
     fn price_ids(&self) -> Vec<String> {
@@ -276,6 +280,8 @@ impl BalanceSource for SolanaTokenSource {
                     let price_usd = prices.get(&m.coingecko_id).map(|p| p.usd);
                     Token {
                         symbol: m.symbol.clone(),
+                        category: Category::Crypto,
+                        deployed: true,
                         chain: self.chain.clone(),
                         amount: info.token_amount.ui_amount,
                         price_usd
@@ -306,6 +312,8 @@ impl BalanceSource for ManualSource {
                 Token { 
                     symbol: h.label.clone(),
                     chain: Chain::OffChain,
+                    category: h.category.clone().unwrap_or(Category::Fiat),
+                    deployed: h.deployed.unwrap_or(false),
                     amount: h.amount,
                     price_usd,
                 }
@@ -358,15 +366,19 @@ pub fn make_sources(config: &Config) -> Result<Vec<Box<dyn BalanceSource>>, AppE
     for address in &config.eth_addresses {
         let to_extend: Vec<Box<dyn BalanceSource>> = vec![
             Box::new(Erc20Source {
+                category: Category::Stablecoin,
+                deployed: false,
                 rpc_url: arb_rpc.clone(),
                 contract: config.usdc_address.clone(),
                 holder: address.clone(),
                 decimals: 6, 
-                symbol: "sUSDC".to_string(), 
+                symbol: "USDC".to_string(), 
                 chain: Chain::Ethereum, 
                 coingecko_id: "usd-coin".to_string(),
             }),
             Box::new(Erc20Source {
+                category: Category::Stablecoin,
+                deployed: false,
                 rpc_url: arb_rpc.clone(),
                 contract: config.usdt_address.clone(),
                 holder: address.clone(),
@@ -376,6 +388,8 @@ pub fn make_sources(config: &Config) -> Result<Vec<Box<dyn BalanceSource>>, AppE
                 coingecko_id: "usdt0".to_string(),
             }),
             Box::new(Erc20Source {
+                category: Category::Stablecoin,
+                deployed: true,
                 rpc_url: arb_rpc.clone(),
                 contract: config.ausdc_address.clone(),
                 holder: address.clone(),
@@ -385,6 +399,8 @@ pub fn make_sources(config: &Config) -> Result<Vec<Box<dyn BalanceSource>>, AppE
                 coingecko_id: "usd-coin".to_string(),
             }),
             Box::new(Erc20Source {
+                category: Category::Stablecoin,
+                deployed: true,
                 rpc_url: arb_rpc.clone(),
                 contract: config.ausdt_address.clone(),
                 holder: address.clone(),
@@ -398,7 +414,7 @@ pub fn make_sources(config: &Config) -> Result<Vec<Box<dyn BalanceSource>>, AppE
                 vault: config.susds_address.clone(),
                 holder: address.clone(),
                 decimals: 18,
-                symbol: "USDS".to_string(),
+                symbol: "sUSDS".to_string(),
                 chain: Chain::Ethereum,
                 coingecko_id: "usds".to_string(),
             }),

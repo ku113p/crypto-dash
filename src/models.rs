@@ -8,10 +8,19 @@ pub enum Chain {
     OffChain,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub enum Category {
+    Crypto,
+    Stablecoin,
+    Fiat,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Token {
     pub symbol: String,
     pub chain: Chain,
+    pub category: Category,
+    pub deployed: bool,
     pub amount: f64,
     pub price_usd: Option<f64>,
 }
@@ -73,6 +82,20 @@ pub struct Snapshot {
     total_usd: f64,
 }
 
+#[derive(Serialize)]
+pub struct AllocationResponse {
+    pub by_chain: Vec<AllocationGroup>,
+    pub by_category: Vec<AllocationGroup>,
+    pub by_deployment: Vec<AllocationGroup>,
+}
+
+#[derive(Serialize)]
+pub struct AllocationGroup {
+    pub name: String,
+    pub value_usd: f64,
+    pub pct: f64,
+}
+
 #[derive(Deserialize)]
 pub struct PortfolioQuery {
     pub min_usd: Option<f64>,
@@ -88,22 +111,22 @@ use super::*;
 
     #[test]
     fn value_usd_multiplies_amount_by_price() {
-        let t = Token { symbol: "BTC".into(), chain: Chain::Bitcoin, amount: 2.0, price_usd: Some(100.0) };
+        let t = Token { symbol: "BTC".into(), category: Category::Crypto, deployed: false, chain: Chain::Bitcoin, amount: 2.0, price_usd: Some(100.0) };
         assert_eq!(t.value_usd(), 200.0)
     }
 
     #[test]
     fn value_usd_is_zero_when_price_missing() {
-        let t = Token { symbol: "BTC".into(), chain: Chain::Bitcoin, amount: 2.0, price_usd: None };
+        let t = Token { symbol: "BTC".into(), category: Category::Crypto, deployed: false, chain: Chain::Bitcoin, amount: 2.0, price_usd: None };
         assert_eq!(t.value_usd(), 0.0);
     }
 
     #[test]
     fn total_sums_values_and_ignores_missing_price() {
         let tokens = vec![
-            Token { symbol: "A".into(), chain: Chain::Bitcoin, amount: 2.0, price_usd: Some(100.0) },
-            Token { symbol: "B".into(), chain: Chain::Solana, amount: 5.0, price_usd: None},
-            Token { symbol: "C".into(), chain: Chain::Ethereum, amount: 1.0, price_usd: Some(50.0) },
+            Token { symbol: "A".into(), category: Category::Crypto, deployed: false, chain: Chain::Bitcoin, amount: 2.0, price_usd: Some(100.0) },
+            Token { symbol: "B".into(), category: Category::Crypto, deployed: false, chain: Chain::Solana, amount: 5.0, price_usd: None},
+            Token { symbol: "C".into(), category: Category::Crypto, deployed: false, chain: Chain::Ethereum, amount: 1.0, price_usd: Some(50.0) },
         ];
         assert_eq!(total_usd(&tokens), 250.0);
     }

@@ -4,6 +4,7 @@ use crate::models::*;
 use axum::{Json};
 use axum::extract::{Path, State, Query};
 use axum::response::Html;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub async fn portfolio(
@@ -35,6 +36,34 @@ pub async fn history(State(state): State<AppState>) -> Result<Json<Vec<Snapshot>
         .fetch_all(&state.pool)
         .await?;
     Ok(Json(rows))
+}
+
+pub async fn allocation(State(state): State<AppState>) -> Result<Json<AllocationResponse>, AppError> {
+    let tokens = state.portfolio.lock().unwrap().clone();
+
+    let mut total_usd: f64 = 0.0;
+    let mut by_chain = HashMap::new();
+    let mut by_category =  HashMap::new();
+    let mut by_deployment =  HashMap::new();
+    for t in tokens {
+        let value =  t.value_usd();
+        total_usd += value;
+        *by_chain.entry(format!("{:?}", t.chain)).or_insert(0.0) += value;
+        *by_category.entry(format!("{:?}", t.category)).or_insert(0.0) += value;
+        *by_deployment.entry(format!("{:?}", t.deployed)).or_insert(0.0) += value;
+    }
+    let group = |grouped: HashMap<String, f64>| {
+        grouped
+        .into_iter()
+        .map(|(name, value_usd)| AllocationGroup { name, value_usd, pct: value_usd / total_usd})
+        .collect::<Vec<AllocationGroup>>()
+    };
+
+    let by_chain = group(by_chain);
+    let by_category = group(by_category);
+    let by_deployment = group(by_deployment);
+
+    Ok(Json(AllocationResponse { by_chain, by_category, by_deployment }))
 }
 
 // frontend page (agent-owned) — served at "/", calls /portfolio and /history
