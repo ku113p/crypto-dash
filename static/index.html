@@ -59,6 +59,24 @@
   .foot { color: var(--dim); font-size: 12px; margin-top: 18px; text-align: center; }
   .err { color: var(--warn); }
 
+  /* projection */
+  .proj-panel { margin-top: 16px; }
+  .proj-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .proj-header h2 { margin: 0; }
+  .hz-btns { display: flex; gap: 6px; }
+  .hz {
+    background: none; border: 1px solid var(--line); color: var(--dim);
+    border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px;
+    cursor: pointer; letter-spacing: .05em;
+  }
+  .hz:hover { border-color: var(--accent2); color: var(--accent2); }
+  .hz.active { border-color: var(--accent); color: var(--accent); background: rgba(76,195,138,.08); }
+  .proj-stats { display: flex; gap: 24px; margin-bottom: 14px; flex-wrap: wrap; }
+  .proj-stat .label { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; }
+  .proj-stat .val { font-size: 20px; font-weight: 700; }
+  .proj-stat .val.up { color: var(--accent); }
+  .proj-svg { width: 100%; height: 200px; display: block; overflow: visible; }
+
   /* donuts */
   .donuts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
   @media (max-width: 600px) { .donuts { grid-template-columns: 1fr; } }
@@ -112,6 +130,22 @@
       <h2>Deployed vs Idle</h2>
       <div class="donut-wrap" id="donut-deployment"></div>
     </div>
+  </div>
+
+  <div class="panel proj-panel">
+    <div class="proj-header">
+      <h2>Growth Projection</h2>
+      <div class="hz-btns">
+        <button class="hz active" data-years="1">1y</button>
+        <button class="hz" data-years="2">2y</button>
+        <button class="hz" data-years="3">3y</button>
+        <button class="hz" data-years="4">4y</button>
+        <button class="hz" data-years="5">5y</button>
+        <button class="hz" data-years="10">10y</button>
+      </div>
+    </div>
+    <div class="proj-stats" id="proj-stats"></div>
+    <svg id="proj-svg" class="proj-svg" viewBox="0 0 600 200" preserveAspectRatio="none"></svg>
   </div>
 
   <div class="foot" id="foot"></div>
@@ -254,7 +288,7 @@ async function loadAllocation() {
 async function refresh() {
   const foot = document.getElementById("foot");
   try {
-    await Promise.all([loadPortfolio(), loadHistory(), loadAllocation()]);
+    await Promise.all([loadPortfolio(), loadHistory(), loadAllocation(), loadProjection(activeYears)]);
     foot.textContent = "updated " + new Date().toLocaleTimeString();
     foot.className = "foot";
   } catch (e) {
@@ -262,6 +296,74 @@ async function refresh() {
     foot.className = "foot err";
   }
 }
+
+// projection chart
+const START_YEAR = 2026;
+let activeYears = 1;
+
+async function loadProjection(years) {
+  const res = await fetch(`/projection?years=${years}`);
+  if (!res.ok) throw new Error("/projection " + res.status);
+  const points = await res.json();
+  drawProjection(points, years);
+}
+
+function drawProjection(points, years) {
+  const first = points[0].total_usd;
+  const last  = points[points.length - 1].total_usd;
+  const gain  = last - first;
+  const gainPct = (gain / first * 100).toFixed(1);
+
+  document.getElementById("proj-stats").innerHTML = `
+    <div class="proj-stat"><div class="label">Today</div><div class="val">${fmt(first)}</div></div>
+    <div class="proj-stat"><div class="label">In ${years}y</div><div class="val up">${fmt(last)}</div></div>
+    <div class="proj-stat"><div class="label">Growth</div><div class="val up">+${fmt(gain)} (+${gainPct}%)</div></div>`;
+
+  const W = 600, H = 200, pl = 72, pr = 16, pt = 16, pb = 28;
+  const iW = W - pl - pr, iH = H - pt - pb;
+  const values = points.map(p => p.total_usd);
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = max - min || 1;
+  const x = i  => pl + (i / (points.length - 1)) * iW;
+  const y = v  => pt + iH - ((v - min) / range) * iH;
+
+  const line = points.map((p, i) => `${x(i).toFixed(1)},${y(p.total_usd).toFixed(1)}`).join(" ");
+  const area = `${x(0).toFixed(1)},${(pt + iH).toFixed(1)} ${line} ${x(points.length-1).toFixed(1)},${(pt+iH).toFixed(1)}`;
+
+  // year tick marks on x-axis
+  const ticks = [];
+  for (let yr = 1; yr <= years; yr++) {
+    const month = yr * 12;
+    const xi = x(month).toFixed(1);
+    const label = START_YEAR + yr;
+    ticks.push(`<line x1="${xi}" y1="${pt}" x2="${xi}" y2="${pt+iH}" stroke="#1e2633" stroke-width="1"/>`);
+    ticks.push(`<text x="${xi}" y="${H - 4}" fill="#7d8896" font-size="10" text-anchor="middle">${label}</text>`);
+  }
+
+  // y-axis labels
+  const yLabels = [min, (min + max) / 2, max].map(v => {
+    const yi = y(v).toFixed(1);
+    return `<text x="${pl - 4}" y="${yi}" fill="#7d8896" font-size="10" text-anchor="end" dominant-baseline="middle">${fmt(v)}</text>`;
+  }).join("");
+
+  document.getElementById("proj-svg").innerHTML = `
+    ${ticks.join("")}
+    ${yLabels}
+    <polygon points="${area}" fill="rgba(90,176,255,0.08)"/>
+    <polyline points="${line}" fill="none" stroke="#5ab0ff" stroke-width="2"
+      stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(0).toFixed(1)}" cy="${y(first).toFixed(1)}" r="3" fill="#5ab0ff"/>
+    <circle cx="${x(points.length-1).toFixed(1)}" cy="${y(last).toFixed(1)}" r="4" fill="#4cc38a"/>`;
+}
+
+document.querySelectorAll(".hz").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".hz").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    activeYears = parseInt(btn.dataset.years);
+    loadProjection(activeYears).catch(e => console.error(e));
+  });
+});
 
 document.getElementById("fiat").addEventListener("input", () => {
   localStorage.setItem("fiat", document.getElementById("fiat").value);
